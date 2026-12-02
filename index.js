@@ -1,89 +1,83 @@
-const express = require('express');
-const app = express();
-const port = 3000;
+require('dotenv').config({ path: ['.env.local', '.env'] });
 
+const dns = require('node:dns');
+const express = require('express');
+const mongoose = require('mongoose');
+const User = require('./models/User');
+const Project = require('./models/Project');
+const Task = require('./models/Task');
+const createCrudRouter = require('./routes/createCrudRouter');
+
+const app = express();
 
 app.use(express.json());
 
-
 app.use((req, res, next) => {
-    const timer = new Date().toISOString();
-    console.log(`${timer} ${req.method} ${req.url}`);
-    next();
+  const timer = new Date().toISOString();
+  console.log(`${timer} ${req.method} ${req.url}`);
+  next();
 });
 
+app.use(
+  '/api/users',
+  createCrudRouter({
+    model: User,
+    resourceName: 'user',
+    pluralName: 'users',
+    allowedFields: ['name', 'lastname', 'age', 'position', 'email']
+  })
+);
 
-const users = [
-    { id: 1, name: "KingTuri", age: 16, work: "Fullstack Dev" }
-];
+app.use(
+  '/api/projects',
+  createCrudRouter({
+    model: Project,
+    resourceName: 'project',
+    pluralName: 'projects',
+    allowedFields: ['title', 'description', 'status', 'budget', 'deadline', 'owner'],
+    populateFields: ['owner']
+  })
+);
 
+app.use(
+  '/api/tasks',
+  createCrudRouter({
+    model: Task,
+    resourceName: 'task',
+    pluralName: 'tasks',
+    allowedFields: ['title', 'description', 'status', 'priority', 'dueDate', 'project', 'assignee'],
+    populateFields: ['project', 'assignee']
+  })
+);
 
-app.get('/api/users', (req, res) => {
-    return res.status(200).json({ users });
+app.use((err, req, res, next) => {
+  if (err instanceof SyntaxError && err.status === 400 && 'body' in err) {
+    return res.status(400).json({ message: 'Invalid JSON payload' });
+  }
+  return next(err);
 });
 
+async function startServer() {
+  const mongoUrl = process.env.MONGO_URL;
+  if (!mongoUrl) {
+    throw new Error('MONGO_URL is not set. Configure it in .env.local or .env.');
+  }
 
-app.post('/api/users', (req, res) => {
-    const { name, age, work } = req.body;
+  dns.setServers(['8.8.8.8', '1.1.1.1']);
+  await mongoose.connect(mongoUrl);
+  console.log('Connected to MongoDB');
 
+  const port = process.env.PORT || 3000;
+  return app.listen(port, () => {
+    console.log(`Server is listening on port ${port}`);
+  });
+}
 
-    if (!name || age === undefined || !work) {
-        return res.status(400).json({ message: "name, age, and work are required" });
-    }
+if (require.main === module) {
+  startServer().catch((error) => {
+    console.error('Failed to start server:', error.message);
+    process.exitCode = 1;
+  });
+}
 
-
-    const newUser = {
-        id: users.reduce((max, item) => Math.max(max, item.id), 0) + 1,
-        name,
-        age,
-        work
-    };
-
-
-    users.push(newUser);
-    return res.status(201).json({ newUser });
-});
-
-
-app.put('/api/users/:id', (req, res) => {
-    const id = Number(req.params.id);
-    const theUser = users.find(u => u.id === id);
-
-
-    if (!theUser) {
-        return res.status(404).json({ message: "User not found" });
-    }
-
-
-    const { name, age, work } = req.body;
-    if (name !== undefined) theUser.name = name;
-    if (age !== undefined) theUser.age = age;
-    if (work !== undefined) theUser.work = work;
-
-
-    return res.status(200).json(theUser);
-});
-
-
-app.delete('/api/users/:id', (req, res) => {
-    const id = Number(req.params.id);
-    const userIndex = users.findIndex(u => u.id === id);
-
-
-    if (userIndex === -1) {
-        return res.status(404).json({ message: "User not found" });
-    }
-
-
-    const [deletedUser] = users.splice(userIndex, 1);
-    return res.status(200).json(deletedUser);
-});
-
-
-app.listen(port, () => {
-    console.log(`Server is Listening On Port ${port}`);
-});
-
-
-
-
+module.exports = { app, startServer };
